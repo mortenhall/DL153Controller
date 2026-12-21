@@ -200,6 +200,43 @@ final class ProductionDocumentTests: XCTestCase {
         XCTAssertFalse(reopened.isDirty)
     }
 
+    func testTerminationWithoutChangesDoesNotPromptOrSave() {
+        let model = AppModel()
+        XCTAssertTrue(model.shouldTerminate(confirm: {
+            XCTFail("Unexpected confirmation")
+            return .alertSecondButtonReturn
+        }, save: {
+            XCTFail("Unexpected save")
+            return false
+        }))
+    }
+
+    func testTerminationChoicesAndSaveResults() throws {
+        let model = AppModel()
+        model.store.setName(id(1), "Changed")
+        var saveCount = 0
+        let save = { (result: Bool) in
+            saveCount += 1
+            return result
+        }
+
+        XCTAssertFalse(model.shouldTerminate(confirm: { .alertSecondButtonReturn }, save: { save(true) }))
+        XCTAssertTrue(model.shouldTerminate(confirm: { .alertThirdButtonReturn }, save: { save(true) }))
+        XCTAssertEqual(saveCount, 0)
+        XCTAssertFalse(model.shouldTerminate(confirm: { .alertFirstButtonReturn }, save: { save(false) }))
+        XCTAssertTrue(model.files.isDirty)
+
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        XCTAssertTrue(model.shouldTerminate(confirm: { .alertFirstButtonReturn }, save: {
+            saveCount += 1
+            return (try? model.files.save(to: url)) != nil
+        }))
+        XCTAssertEqual(saveCount, 2)
+        XCTAssertFalse(model.files.isDirty)
+        XCTAssertEqual(try ProductionFile.decode(Data(contentsOf: url)), model.store.makeDocument())
+    }
+
     func testOpeningMalformedFileKeepsCurrentDocument() throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).json")
         defer { try? FileManager.default.removeItem(at: url) }

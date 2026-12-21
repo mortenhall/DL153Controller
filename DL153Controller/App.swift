@@ -1,28 +1,38 @@
+import AppKit
 import SwiftUI
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    let model = AppModel()
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        model.confirmQuit() ? .terminateNow : .terminateCancel
+    }
+}
 
 @main
 struct ControllerApp: App {
-    @State private var model = AppModel()
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
     var body: some Scene {
         WindowGroup("DL153 Preamp Control") {
-            MainView(model: model).preferredColorScheme(.dark)
+            MainView(model: appDelegate.model).preferredColorScheme(.dark)
         }
         .commands {
             CommandGroup(replacing: .newItem) {
-                Button("New") { model.newDocument() }.keyboardShortcut("n")
-                Button("Open…") { model.openWithPanel() }.keyboardShortcut("o")
+                Button("New") { appDelegate.model.newDocument() }.keyboardShortcut("n")
+                Button("Open…") { appDelegate.model.openWithPanel() }.keyboardShortcut("o")
                 Menu("Open Recent") {
-                    ForEach(model.files.recentFiles, id: \.self) { url in
-                        Button(url.lastPathComponent) { model.open(url) }
+                    ForEach(appDelegate.model.files.recentFiles, id: \.self) { url in
+                        Button(url.lastPathComponent) { appDelegate.model.open(url) }
                     }
                     Divider()
-                    Button("Clear Menu") { model.files.clearRecents() }
-                        .disabled(model.files.recentFiles.isEmpty)
+                    Button("Clear Menu") { appDelegate.model.files.clearRecents() }
+                        .disabled(appDelegate.model.files.recentFiles.isEmpty)
                 }
                 Divider()
-                Button("Save") { model.save() }.keyboardShortcut("s")
-                Button("Save As…") { model.saveAs() }.keyboardShortcut("s", modifiers: [.command, .shift])
+                Button("Save") { appDelegate.model.save() }.keyboardShortcut("s")
+                Button("Save As…") { appDelegate.model.saveAs() }.keyboardShortcut("s", modifiers: [.command, .shift])
             }
         }
     }

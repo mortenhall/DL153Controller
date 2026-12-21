@@ -38,16 +38,40 @@ enum AppTab: String, CaseIterable {
         run { try files.open(url) }
     }
 
-    func save() {
-        if files.fileURL == nil { saveAs() } else { run { try files.save() } }
+    @discardableResult
+    func save() -> Bool {
+        if files.fileURL == nil { return saveAs() }
+        return run { try files.save() }
     }
 
-    func saveAs() {
+    @discardableResult
+    func saveAs() -> Bool {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.json]
         panel.nameFieldStringValue = files.fileURL?.lastPathComponent ?? "Production.json"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        run { try files.save(to: url) }
+        guard panel.runModal() == .OK, let url = panel.url else { return false }
+        return run { try files.save(to: url) }
+    }
+
+    func confirmQuit() -> Bool {
+        shouldTerminate(confirm: {
+            let alert = NSAlert()
+            alert.messageText = "Save changes before quitting?"
+            alert.informativeText = "\(files.displayName) has changes that have not been saved."
+            alert.addButton(withTitle: "Save")
+            alert.addButton(withTitle: "Cancel")
+            alert.addButton(withTitle: "Don't Save")
+            return alert.runModal()
+        }, save: { save() })
+    }
+
+    func shouldTerminate(confirm: () -> NSApplication.ModalResponse, save: () -> Bool) -> Bool {
+        guard files.isDirty else { return true }
+        switch confirm() {
+        case .alertFirstButtonReturn: return save()
+        case .alertThirdButtonReturn: return true
+        default: return false
+        }
     }
 
     func pasteNames(port: AES50Port) {
@@ -55,13 +79,18 @@ enum AppTab: String, CaseIterable {
         store.applyPaste(SpreadsheetPaste.parse(text, limit: ChannelID.socketsPerBox), port: port)
     }
 
-    private func run(_ action: () throws -> Void) {
-        do { try action() } catch {
+    @discardableResult
+    private func run(_ action: () throws -> Void) -> Bool {
+        do {
+            try action()
+            return true
+        } catch {
             let alert = NSAlert()
             alert.alertStyle = .warning
             alert.messageText = "Could not complete the file operation"
             alert.informativeText = error.localizedDescription
             alert.runModal()
+            return false
         }
     }
 
