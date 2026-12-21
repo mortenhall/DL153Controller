@@ -6,6 +6,7 @@ struct IOSetupView: View {
     @State private var port: AES50Port = .a
     @State private var showSettings = false
     @State private var showRecall = false
+    @State private var showImport = false
 
     private var store: PreampStore { model.store }
     private var files: ProductionFileController { model.files }
@@ -29,20 +30,18 @@ struct IOSetupView: View {
             footer
         }
         .background(Color(white: 0.13))
+        .sheet(isPresented: $showImport) { NameImportSheet(model: model) }
         .sheet(isPresented: $showRecall) { SnapshotRecallSheet(store: store, port: port) }
     }
 
     private var statusRow: some View {
         HStack(spacing: 8) {
-            Circle().fill(.orange).frame(width: 12, height: 12)
-            Text("Offline simulator").font(.system(size: 13, weight: .medium))
-            Text("•").foregroundStyle(.secondary)
-            Text("48 kHz").font(.system(size: 13))
+            ConnectionStatusLabel(model: model)
             Spacer()
             Button { showSettings.toggle() } label: { Image(systemName: "gearshape").font(.title3) }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Settings")
-                .popover(isPresented: $showSettings) { SettingsPopover() }
+                .popover(isPresented: $showSettings) { SettingsPopover(model: model) }
         }
         .padding(.horizontal, 14).padding(.vertical, 8)
     }
@@ -55,6 +54,9 @@ struct IOSetupView: View {
             }
             .pickerStyle(.segmented).labelsHidden().frame(width: 190)
             Spacer()
+            Button("Import from X32…") { showImport = true }
+                .disabled(model.link != .live)
+                .help("Preview names and colors read from the mixer")
             Image(systemName: "doc")
             Text(files.displayName).font(.system(size: 13, weight: .medium))
             Button("Open…") { model.openWithPanel() }

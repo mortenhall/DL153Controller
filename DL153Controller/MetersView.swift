@@ -27,16 +27,13 @@ struct MetersView: View {
 
     private var header: some View {
         HStack(spacing: 8) {
-            Circle().fill(.orange).frame(width: 12, height: 12)
-            Text("Offline simulator").font(.system(size: 13, weight: .medium))
-            Text("•").foregroundStyle(.secondary)
-            Text("48 kHz").font(.system(size: 13))
+            ConnectionStatusLabel(model: model)
             Spacer()
             Button("Reset Peaks") { meters.resetPeaks() }
             Button { showSettings.toggle() } label: { Image(systemName: "gearshape").font(.title3) }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Settings")
-                .popover(isPresented: $showSettings) { SettingsPopover() }
+                .popover(isPresented: $showSettings) { SettingsPopover(model: model) }
         }
         .padding(.horizontal, 14).padding(.vertical, 8)
     }

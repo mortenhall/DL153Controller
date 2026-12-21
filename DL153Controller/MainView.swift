@@ -7,7 +7,7 @@ struct MainView: View {
     var body: some View {
         Group {
             switch model.tab {
-            case .preamps: PreampsView(store: model.store, meters: model.meters)
+            case .preamps: PreampsView(model: model)
             case .meters: MetersView(model: model)
             case .ioSetup: IOSetupView(model: model)
             }
@@ -33,9 +33,4 @@ struct MainView: View {
         case .ioSetup: 560
         }
     }
-}
-
-struct SettingsPopover: View {
-    @AppStorage("alwaysOnTop") private var alwaysOnTop = false
-    var body: some View { Toggle("Always on top", isOn: $alwaysOnTop).padding() }
 }

@@ -18,11 +18,11 @@ enum PeakHold: String, CaseIterable, Sendable {
 /// Deterministic simulated meters for 32 inputs followed by 16 outputs:
 /// fast attack, smooth decay, timed peak hold and latched clip until reset.
 @MainActor @Observable final class MeterSimulator {
-    static let floor = -90.0
+    nonisolated static let floor = -90.0
     static let decayPerSecond = 24.0
-    static let inputCount = 32
-    static let outputCount = 16
-    static let count = inputCount + outputCount
+    nonisolated static let inputCount = 32
+    nonisolated static let outputCount = 16
+    nonisolated static let count = inputCount + outputCount
 
     static func index(of output: OutputID) -> Int { inputCount + output.index }
 
@@ -56,6 +56,28 @@ enum PeakHold: String, CaseIterable, Sendable {
             if target >= 0 { clipped[i] = true }
             updatePeak(i, dt: dt)
         }
+    }
+
+    /// Feeds externally measured levels (nil = no reading) through the same ballistics as the simulator.
+    func ingest(levels readings: [Double?], dt: Double) {
+        for i in levels.indices {
+            guard i < readings.count, let level = readings[i] else {
+                if known[i] { setKnown(false, at: i) }
+                continue
+            }
+            known[i] = true
+            let target = min(level, 6)
+            let next = target > levels[i] ? target : max(target, levels[i] - Self.decayPerSecond * dt)
+            levels[i] = max(next, Self.floor)
+            if target >= 0 { clipped[i] = true }
+            updatePeak(i, dt: dt)
+        }
+    }
+
+    /// Returns to the simulator after live metering: all channels have readings again.
+    func restoreSimulated() {
+        for i in known.indices { known[i] = true }
+        resetPeaks()
     }
 
     private func updatePeak(_ i: Int, dt: Double) {

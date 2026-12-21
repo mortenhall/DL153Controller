@@ -10,6 +10,8 @@ import Observation
     /// Where outbound changes go. Offline simulation only.
     @ObservationIgnored let sink: any DeviceCommandSink
     var isGloballyLocked = false
+    /// True while connected to a real device. Writes stay disabled until live control exists.
+    var isReadOnly = false
     var bank: BankSelection = .a
 
     init(sink: any DeviceCommandSink = SimulatedDevice()) {
@@ -41,7 +43,7 @@ import Observation
     func channel(_ id: ChannelID) -> PreampChannel { channels[id.index] }
     func link(for id: ChannelID) -> LinkedPair? { links.first { $0.contains(id) } }
 
-    func isEditable(_ id: ChannelID) -> Bool { !isGloballyLocked && !channels[id.index].isLocked }
+    func isEditable(_ id: ChannelID) -> Bool { !isReadOnly && !isGloballyLocked && !channels[id.index].isLocked }
 
     // MARK: Links
 
@@ -104,6 +106,12 @@ import Observation
         guard channels[id.index].phantom != on else { return }
         channels[id.index].phantom = on
         sink.send(.phantom(id, on))
+    }
+
+    /// Takes a value confirmed by the device. This is a read, so it never reaches the sink.
+    func adoptConfirmed(_ id: ChannelID, gain: Double? = nil, phantom: Bool? = nil) {
+        if let gain { channels[id.index].gain = gain }
+        if let phantom { channels[id.index].phantom = phantom }
     }
 
     func toggleChannelLock(_ id: ChannelID) { channels[id.index].isLocked.toggle() }
@@ -173,6 +181,19 @@ import Observation
     }
 
     // MARK: Production document
+
+    /// Applies a reviewed name import. Returns the number of channels changed.
+    @discardableResult
+    func applyImport(_ preview: NameImportPreview) -> Int {
+        var count = 0
+        for row in preview.importable {
+            guard let id = row.target else { continue }
+            if !row.name.isEmpty { setName(id, String(row.name.prefix(12))) }
+            if let color = row.color { setColor(id, color) }
+            count += 1
+        }
+        return count
+    }
 
     func setName(_ id: ChannelID, _ name: String) { channels[id.index].name = name }
     func setColor(_ id: ChannelID, _ color: ChannelColor) { channels[id.index].color = color }

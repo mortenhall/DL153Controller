@@ -2,9 +2,11 @@ import SwiftUI
 import AppKit
 
 struct PreampsView: View {
-    @Bindable var store: PreampStore
-    let meters: MeterSimulator
+    let model: AppModel
     @State private var showSettings = false
+
+    private var store: PreampStore { model.store }
+    private var meters: MeterSimulator { model.meters }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -26,10 +28,7 @@ struct PreampsView: View {
     private var header: some View {
         ZStack {
             HStack(spacing: 8) {
-                Circle().fill(.orange).frame(width: 12, height: 12)
-                Text("Offline simulator").font(.system(size: 13, weight: .medium))
-                Text("•").foregroundStyle(.secondary)
-                Text("48 kHz").font(.system(size: 13))
+                ConnectionStatusLabel(model: model)
                 Spacer()
                 Button("Reset Peaks") { meters.resetPeaks() }
                 Button {
@@ -42,9 +41,9 @@ struct PreampsView: View {
                 Button { showSettings.toggle() } label: { Image(systemName: "gearshape").font(.title3) }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Settings")
-                    .popover(isPresented: $showSettings) { SettingsPopover() }
+                    .popover(isPresented: $showSettings) { SettingsPopover(model: model) }
             }
-            Picker("Stagebox", selection: $store.bank) {
+            Picker("Stagebox", selection: Bindable(store).bank) {
                 ForEach(BankSelection.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }
             .pickerStyle(.segmented).labelsHidden().frame(width: 240)

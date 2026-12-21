@@ -17,11 +17,26 @@ enum AppTab: String, CaseIterable {
     var expandedPort: AES50Port?
     private(set) var peakHold: PeakHold
     private static let peakHoldKey = "peakHold"
+    private static let hostKey = "x32Host"
+
+    private(set) var readings = DeviceReadings()
+    private(set) var clock = Date()
+    @ObservationIgnored private var connectStarted = Date()
+    private(set) var discovered: [X32Info] = []
+    private(set) var isScanning = false
+    private(set) var connectionError: String?
+    var host: String {
+        didSet { UserDefaults.standard.set(host, forKey: Self.hostKey) }
+    }
+    var meterTaps = MeterTapMap.verified
+    @ObservationIgnored private let client = X32UDPClient()
+    @ObservationIgnored private var session: Task<Void, Never>?
 
     init() {
         let hold = UserDefaults.standard.string(forKey: Self.peakHoldKey).flatMap(PeakHold.init(rawValue:)) ?? .three
         peakHold = hold
         meters.peakHold = hold
+        host = UserDefaults.standard.string(forKey: Self.hostKey) ?? ""
         let store = PreampStore()
         self.store = store
         files = ProductionFileController(store: store)
@@ -33,18 +48,112 @@ enum AppTab: String, CaseIterable {
         UserDefaults.standard.set(hold.rawValue, forKey: Self.peakHoldKey)
     }
 
-    /// Drives the simulated meters. Offline only; nothing is read from or sent to a device.
+    enum Link { case offline, connecting, noResponse, live, stale }
+
+    var link: Link {
+        switch readings.connection {
+        case .disconnected: .offline
+        case .connecting:
+            clock.timeIntervalSince(connectStarted) > DeviceReadings.staleAfter ? .noResponse : .connecting
+        case .connected: readings.isStale(at: clock) ? .stale : .live
+        }
+    }
+
+    var statusText: String {
+        switch link {
+        case .offline: "Offline simulator"
+        case .connecting: "Connecting…"
+        case .noResponse: "No response"
+        case .live: "Connected · read-only"
+        case .stale: "Stale · no data"
+        }
+    }
+
+    var isLive: Bool { readings.connection != .disconnected }
+    var isStale: Bool { readings.isStale(at: clock) }
+
+    /// Drives the meters: the offline simulator when disconnected, otherwise only what the
+    /// mixer reports. Nothing is sent from here.
     func runSimulation() async {
-        let clock = ContinuousClock()
-        var last = clock.now
+        let timer = ContinuousClock()
+        var last = timer.now
         while !Task.isCancelled {
             try? await Task.sleep(for: .milliseconds(50))
-            let now = clock.now
+            let now = timer.now
             let elapsed = now - last
             last = now
             let dt = Double(elapsed.components.seconds) + Double(elapsed.components.attoseconds) * 1e-18
-            meters.advance(by: dt, gains: store.channels.map(\.gain))
+            if isLive {
+                clock = Date()
+                let fresh = readings.metersAreFresh(at: clock)
+                let levels: [Double?] = fresh
+                    ? readings.meterFrame.map(meterTaps.levels) ?? []
+                    : []
+                meters.ingest(levels: levels, dt: dt)
+            } else {
+                meters.advance(by: dt, gains: store.channels.map(\.gain))
+            }
         }
+    }
+
+    // MARK: Read-only connection
+
+    func connect() {
+        let address = host.trimmingCharacters(in: .whitespaces)
+        guard !address.isEmpty, !isLive else { return }
+        connectionError = nil
+        readings.beginConnecting()
+        connectStarted = Date()
+        clock = connectStarted
+        store.isReadOnly = true
+        session = Task { [client] in
+            let stream = await client.start(host: address)
+            for await output in stream {
+                if Task.isCancelled { break }
+                handle(output)
+            }
+            finishSession()
+        }
+    }
+
+    func disconnect() {
+        session?.cancel()
+        session = nil
+        Task { await client.stop() }
+        finishSession()
+    }
+
+    func scan() async {
+        guard !isScanning else { return }
+        isScanning = true
+        discovered = await X32Discovery.scan()
+        isScanning = false
+    }
+
+    func importPreview() -> NameImportPreview { NameImportPreview(readings: readings) }
+
+    private func handle(_ output: X32ClientOutput) {
+        switch output {
+        case .ready: break
+        case .closed(let reason):
+            if let reason { connectionError = reason }
+        case .event(let event):
+            readings.apply(event, at: Date())
+            switch event {
+            case .gain(let id, let value): store.adoptConfirmed(id, gain: value)
+            case .phantom(let id, let value): store.adoptConfirmed(id, phantom: value)
+            default: break
+            }
+        }
+    }
+
+    /// Leaves live mode: readings become unknown, nothing queued is replayed and
+    /// the local simulator takes over again.
+    private func finishSession() {
+        guard isLive else { return }
+        readings.markDisconnected()
+        store.isReadOnly = false
+        meters.restoreSimulated()
     }
 
     func newDocument() {
