@@ -9,6 +9,7 @@ extension ChannelColor {
         case .purple: Color(red: 0.7, green: 0.45, blue: 1)
         case .green: Color(red: 0.25, green: 0.85, blue: 0.35)
         case .yellow: Color(red: 1, green: 0.8, blue: 0.25)
+        case .orange: Color(red: 1, green: 0.55, blue: 0.2)
         case .magenta: Color(red: 1, green: 0.4, blue: 0.85)
         case .red: Color(red: 1, green: 0.3, blue: 0.3)
         case .white: Color(white: 0.8)
