@@ -33,7 +33,7 @@ import Observation
         let document = try ProductionFile.decode(try Data(contentsOf: url))
         try store.apply(document)
         fileURL = url
-        savedDocument = document
+        savedDocument = store.makeDocument()
         noteRecent(url)
     }
 
