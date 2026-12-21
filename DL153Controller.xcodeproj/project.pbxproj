@@ -33,6 +33,8 @@
  0000000000000000000000E1 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreampStoreTests.swift; sourceTree = "<group>"; };
  0000000000000000000000E2 = {isa = PBXBuildFile; fileRef = 0000000000000000000000E1; };
  0000000000000000000000E4 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = DL153ControllerTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+ 0000000000000000000000E3 = {isa = PBXGroup; children = (0000000000000000000000E1,0000000000000000000001A9,); path = DL153ControllerTests; sourceTree = "<group>"; };
+ 0000000000000000000000E5 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (0000000000000000000000E2,0000000000000000000001B9,); runOnlyForDeploymentPostprocessing = 0; };
  0000000000000000000000E6 = {isa = PBXNativeTarget; name = DL153ControllerTests; productName = DL153ControllerTests; productReference = 0000000000000000000000E4; productType = "com.apple.product-type.bundle.unit-test"; buildConfigurationList = 0000000000000000000000E7; buildPhases = (0000000000000000000000E5,); buildRules = (); dependencies = (0000000000000000000000EB,); };
  0000000000000000000000E7 = {isa = XCConfigurationList; buildConfigurations = (0000000000000000000000E8,0000000000000000000000E9,); defaultConfigurationName = Release; };
  0000000000000000000000E8 = {isa = XCBuildConfiguration; name = Debug; buildSettings = {PRODUCT_NAME = DL153ControllerTests; GENERATE_INFOPLIST_FILE = YES; PRODUCT_BUNDLE_IDENTIFIER = com.mortenhall.DL153ControllerTests; CODE_SIGN_IDENTITY = "-"; BUNDLE_LOADER = "$(TEST_HOST)"; TEST_HOST = "$(BUILT_PRODUCTS_DIR)/DL153Controller.app/Contents/MacOS/DL153Controller"; };};
