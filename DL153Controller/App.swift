@@ -10,6 +10,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
+struct WindowCommands: Commands {
+    @Environment(\.openWindow) private var openWindow
+    var body: some Commands {
+        CommandGroup(after: .windowArrangement) {
+            Button("Meters Window") { openWindow(id: "meters") }.keyboardShortcut("m", modifiers: [.command, .option])
+        }
+    }
+}
+
 @main
 struct ControllerApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
@@ -19,6 +28,7 @@ struct ControllerApp: App {
             MainView(model: appDelegate.model).preferredColorScheme(.dark)
         }
         .commands {
+            WindowCommands()
             CommandGroup(replacing: .newItem) {
                 Button("New") { appDelegate.model.newDocument() }.keyboardShortcut("n")
                 Button("Open…") { appDelegate.model.openWithPanel() }.keyboardShortcut("o")
@@ -34,6 +44,11 @@ struct ControllerApp: App {
                 Button("Save") { appDelegate.model.save() }.keyboardShortcut("s")
                 Button("Save As…") { appDelegate.model.saveAs() }.keyboardShortcut("s", modifiers: [.command, .shift])
             }
+        }
+        Window("DL153 Meters", id: "meters") {
+            MetersView(model: appDelegate.model)
+                .frame(minWidth: 836, minHeight: 330)
+                .preferredColorScheme(.dark)
         }
     }
 }

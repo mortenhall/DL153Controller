@@ -81,6 +81,9 @@ struct PreampChannel: Identifiable, Sendable, Equatable {
     var gain: Double
     var phantom: Bool
     var isLocked = false
+    /// Safes exclude a field from snapshot recall. They never block manual edits.
+    var gainSafe = false
+    var phantomSafe = false
 }
 
 /// Two adjacent inputs on the same box. Membership only; the offset is implied by current gains.

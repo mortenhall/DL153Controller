@@ -21,17 +21,6 @@ struct PreampsView: View {
             footer
         }
         .background(Color(white: 0.13))
-        .task {
-            let clock = ContinuousClock()
-            var last = clock.now
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(50))
-                let now = clock.now
-                let dt = (now - last).components.seconds.asDouble + (now - last).components.attoseconds.asDouble * 1e-18
-                last = now
-                meters.advance(by: dt, gains: store.channels.map(\.gain))
-            }
-        }
     }
 
     private var header: some View {
@@ -122,8 +111,6 @@ struct PreampsView: View {
         .background(Color(white: 0.13))
     }
 }
-
-private extension Int64 { var asDouble: Double { Double(self) } }
 
 struct WindowLevelSetter: NSViewRepresentable {
     let floating: Bool

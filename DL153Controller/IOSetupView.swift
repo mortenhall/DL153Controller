@@ -1,9 +1,11 @@
 import SwiftUI
+import AppKit
 
 struct IOSetupView: View {
     let model: AppModel
     @State private var port: AES50Port = .a
     @State private var showSettings = false
+    @State private var showRecall = false
 
     private var store: PreampStore { model.store }
     private var files: ProductionFileController { model.files }
@@ -27,6 +29,7 @@ struct IOSetupView: View {
             footer
         }
         .background(Color(white: 0.13))
+        .sheet(isPresented: $showRecall) { SnapshotRecallSheet(store: store, port: port) }
     }
 
     private var statusRow: some View {
@@ -158,16 +161,30 @@ struct IOSetupView: View {
             VStack(spacing: 10) {
                 Text("Gain and 48 V  •  DL153 \(port.label)").frame(maxWidth: .infinity, alignment: .leading)
                 HStack(spacing: 12) {
-                    Button("Capture") {}.frame(maxWidth: .infinity)
-                    Button("Recall…") {}.frame(maxWidth: .infinity)
+                    Button("Capture") { capture() }.frame(maxWidth: .infinity)
+                    Button("Recall…") { showRecall = true }.frame(maxWidth: .infinity)
+                        .disabled(store.snapshots[port] == nil)
                 }
-                .disabled(true)
-                .help("Snapshots arrive in a later milestone")
+                if let date = store.snapshots[port]?.capturedAt {
+                    Text("Saved \(date.formatted(date: .abbreviated, time: .shortened))")
+                        .font(.system(size: 12)).foregroundStyle(.secondary)
+                }
                 Text("Opening a setup leaves preamps unchanged.")
                     .italic().font(.system(size: 12)).foregroundStyle(.secondary)
             }
             .padding(12)
         }
+    }
+
+    private func capture() {
+        if store.snapshots[port] != nil {
+            let alert = NSAlert()
+            alert.messageText = "Replace the saved snapshot for DL153 \(port.label)?"
+            alert.addButton(withTitle: "Replace")
+            alert.addButton(withTitle: "Cancel")
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+        }
+        store.captureSnapshot(port: port)
     }
 
     private func nameField(_ name: String, label: String, set: @escaping (String) -> Void) -> some View {

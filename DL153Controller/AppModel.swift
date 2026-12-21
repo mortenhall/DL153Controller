@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 
 enum AppTab: String, CaseIterable {
     case preamps = "Preamps"
+    case meters = "Meters"
     case ioSetup = "I/O Setup"
 }
 
@@ -12,11 +13,38 @@ enum AppTab: String, CaseIterable {
     let meters = MeterSimulator()
     let files: ProductionFileController
     var tab: AppTab = .preamps
+    /// Meters view shows only this box when set.
+    var expandedPort: AES50Port?
+    private(set) var peakHold: PeakHold
+    private static let peakHoldKey = "peakHold"
 
     init() {
+        let hold = UserDefaults.standard.string(forKey: Self.peakHoldKey).flatMap(PeakHold.init(rawValue:)) ?? .three
+        peakHold = hold
+        meters.peakHold = hold
         let store = PreampStore()
         self.store = store
         files = ProductionFileController(store: store)
+    }
+
+    func setPeakHold(_ hold: PeakHold) {
+        peakHold = hold
+        meters.peakHold = hold
+        UserDefaults.standard.set(hold.rawValue, forKey: Self.peakHoldKey)
+    }
+
+    /// Drives the simulated meters. Offline only; nothing is read from or sent to a device.
+    func runSimulation() async {
+        let clock = ContinuousClock()
+        var last = clock.now
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(50))
+            let now = clock.now
+            let elapsed = now - last
+            last = now
+            let dt = Double(elapsed.components.seconds) + Double(elapsed.components.attoseconds) * 1e-18
+            meters.advance(by: dt, gains: store.channels.map(\.gain))
+        }
     }
 
     func newDocument() {

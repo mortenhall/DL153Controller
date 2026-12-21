@@ -47,9 +47,11 @@ enum MeterScale {
 struct MeterBar: View {
     let meters: MeterSimulator
     let index: Int
+    var showsPeak = false
 
     var body: some View {
         let level = meters.levels[index]
+        let peak = meters.peaks[index]
         GeometryReader { geo in
             let height = geo.size.height
             // Each zone is drawn only where the level overlaps it.
@@ -66,6 +68,11 @@ struct MeterBar: View {
                             .frame(height: max(bottom - top, 0))
                             .offset(y: top)
                     }
+                }
+                if showsPeak, peak > -72 {
+                    Rectangle().fill(MeterZone(dBFS: peak).color)
+                        .frame(height: 2)
+                        .offset(y: min(height * MeterScale.fraction(peak), height - 2))
                 }
             }
         }

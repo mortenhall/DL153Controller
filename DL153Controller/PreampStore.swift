@@ -6,6 +6,7 @@ import Observation
     private(set) var channels: [PreampChannel]
     private(set) var outputs: [OutputChannel]
     private(set) var links: [LinkedPair]
+    private(set) var snapshots: [AES50Port: PreampSnapshot] = [:]
     /// Where outbound changes go. Offline simulation only.
     @ObservationIgnored let sink: any DeviceCommandSink
     var isGloballyLocked = false
@@ -107,6 +108,70 @@ import Observation
 
     func toggleChannelLock(_ id: ChannelID) { channels[id.index].isLocked.toggle() }
 
+    // MARK: Snapshots
+
+    func setSafe(_ id: ChannelID, gain: Bool? = nil, phantom: Bool? = nil) {
+        if let gain { channels[id.index].gainSafe = gain }
+        if let phantom { channels[id.index].phantomSafe = phantom }
+    }
+
+    /// Stores the current gain and phantom of one box. Whole seconds keep the file round trip exact.
+    func captureSnapshot(port: AES50Port, at date: Date = Date()) {
+        let entries = channels.filter { $0.id.port == port }
+            .map { PreampSnapshot.Entry(socket: $0.id.socket, gain: $0.gain, phantom: $0.phantom) }
+        let whole = Date(timeIntervalSince1970: date.timeIntervalSince1970.rounded(.down))
+        snapshots[port] = PreampSnapshot(port: port, capturedAt: whole, entries: entries)
+    }
+
+    func differences(port: AES50Port) -> [SnapshotDifference] {
+        guard let snapshot = snapshots[port] else { return [] }
+        return channels.filter { $0.id.port == port }.compactMap { channel in
+            guard let saved = snapshot.entry(for: channel.id) else { return nil }
+            return SnapshotDifference(id: channel.id, savedGain: saved.gain, currentGain: channel.gain,
+                                      savedPhantom: saved.phantom, currentPhantom: channel.phantom)
+        }
+    }
+
+    /// Restores the selected fields of the selected channels. Safes and locks are respected
+    /// per field, links are ignored (each channel gets its own saved value), and unselected
+    /// channels or fields are never touched. The report lists what was applied and skipped.
+    @discardableResult
+    func recall(port: AES50Port, selection: RecallSelection) -> RecallReport {
+        guard let snapshot = snapshots[port] else { return RecallReport(outcomes: []) }
+        var outcomes: [RecallOutcome] = []
+        for id in selection.channels.sorted() where id.port == port {
+            guard let saved = snapshot.entry(for: id) else { continue }
+            let channel = channels[id.index]
+            let blocked: RecallResult? = isEditable(id) ? nil : .skippedLocked
+            if selection.includeGain {
+                if let blocked {
+                    outcomes.append(.init(id: id, field: .gain, result: blocked))
+                } else if channel.gainSafe {
+                    outcomes.append(.init(id: id, field: .gain, result: .skippedSafe))
+                } else if channel.gain == saved.gain {
+                    outcomes.append(.init(id: id, field: .gain, result: .unchanged))
+                } else {
+                    commit(id, gain: saved.gain)
+                    outcomes.append(.init(id: id, field: .gain, result: .applied))
+                }
+            }
+            if selection.includePhantom {
+                if let blocked {
+                    outcomes.append(.init(id: id, field: .phantom, result: blocked))
+                } else if channel.phantomSafe {
+                    outcomes.append(.init(id: id, field: .phantom, result: .skippedSafe))
+                } else if channel.phantom == saved.phantom {
+                    outcomes.append(.init(id: id, field: .phantom, result: .unchanged))
+                } else {
+                    channels[id.index].phantom = saved.phantom
+                    sink.send(.phantom(id, saved.phantom))
+                    outcomes.append(.init(id: id, field: .phantom, result: .applied))
+                }
+            }
+        }
+        return RecallReport(outcomes: outcomes)
+    }
+
     // MARK: Production document
 
     func setName(_ id: ChannelID, _ name: String) { channels[id.index].name = name }
@@ -136,10 +201,14 @@ import Observation
         }
         let sorted = links.sorted { $0.first < $1.first }
             .map { ProductionDocument.Link(port: $0.first.port, first: $0.first.socket, second: $0.second.socket) }
-        return ProductionDocument(boxes: boxes, links: sorted)
+        let safes = channels.filter { $0.gainSafe || $0.phantomSafe }.map {
+            ProductionDocument.Safe(port: $0.id.port, socket: $0.id.socket, gain: $0.gainSafe, phantom: $0.phantomSafe)
+        }
+        return ProductionDocument(boxes: boxes, links: sorted, safes: safes,
+                                  snapshots: snapshots.values.sorted { $0.port < $1.port })
     }
 
-    /// Replaces names, colors and links after validation. Gain, phantom and locks are
+    /// Replaces names, colors, links, safes and snapshots after validation. Gain, phantom and locks are
     /// never touched and nothing is sent to the device.
     func apply(_ document: ProductionDocument) throws {
         try document.validate()
@@ -155,6 +224,16 @@ import Observation
                 outputs[id.index].color = entry.color
             }
         }
+        for index in channels.indices {
+            channels[index].gainSafe = false
+            channels[index].phantomSafe = false
+        }
+        for safe in document.safes {
+            let id = ChannelID(port: safe.port, socket: safe.socket)
+            channels[id.index].gainSafe = safe.gain
+            channels[id.index].phantomSafe = safe.phantom
+        }
+        snapshots = Dictionary(uniqueKeysWithValues: document.snapshots.map { ($0.port, $0) })
         links = document.links.compactMap {
             LinkedPair(ChannelID(port: $0.port, socket: $0.first), ChannelID(port: $0.port, socket: $0.second))
         }

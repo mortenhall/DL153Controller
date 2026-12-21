@@ -1,8 +1,8 @@
 import Foundation
 
-/// Versioned production file: names, colors and input links for both boxes.
-/// Live readings (gain, phantom, meters), pending writes and connection
-/// preferences are deliberately not part of it.
+/// Versioned production file: names, colors, input links, recall safes and saved
+/// snapshots for both boxes. Live readings (gain, phantom, meters), pending writes
+/// and connection preferences are deliberately not part of it.
 struct ProductionDocument: Codable, Equatable, Sendable {
     static let currentSchemaVersion = 1
 
@@ -24,9 +24,19 @@ struct ProductionDocument: Codable, Equatable, Sendable {
         var second: Int
     }
 
+    /// Only inputs with at least one safe are listed.
+    struct Safe: Codable, Equatable, Sendable {
+        var port: AES50Port
+        var socket: Int
+        var gain: Bool
+        var phantom: Bool
+    }
+
     var schemaVersion = ProductionDocument.currentSchemaVersion
     var boxes: [Box]
     var links: [Link]
+    var safes: [Safe] = []
+    var snapshots: [PreampSnapshot] = []
 
     static var blank: ProductionDocument {
         ProductionDocument(boxes: AES50Port.allCases.map { port in
@@ -34,6 +44,20 @@ struct ProductionDocument: Codable, Equatable, Sendable {
                 inputs: (1...ChannelID.socketsPerBox).map { Entry(socket: $0, name: "Input \($0)", color: .blue) },
                 outputs: (1...OutputID.socketsPerBox).map { Entry(socket: $0, name: "Output \($0)", color: .green) })
         }, links: [])
+    }
+}
+
+extension ProductionDocument {
+    private enum CodingKeys: String, CodingKey { case schemaVersion, boxes, links, safes, snapshots }
+
+    /// Files written before safes and snapshots existed still open.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        schemaVersion = try c.decode(Int.self, forKey: .schemaVersion)
+        boxes = try c.decode([Box].self, forKey: .boxes)
+        links = try c.decode([Link].self, forKey: .links)
+        safes = try c.decodeIfPresent([Safe].self, forKey: .safes) ?? []
+        snapshots = try c.decodeIfPresent([PreampSnapshot].self, forKey: .snapshots) ?? []
     }
 }
 
@@ -47,6 +71,8 @@ enum ProductionFileError: LocalizedError, Equatable {
     case duplicateSocket(port: AES50Port, kind: String, socket: Int)
     case invalidLink(port: AES50Port, first: Int, second: Int)
     case duplicateLink(port: AES50Port, socket: Int)
+    case duplicateSafe(port: AES50Port, socket: Int)
+    case invalidSnapshot(port: AES50Port, detail: String)
     case noFileSelected
 
     var errorDescription: String? {
@@ -60,6 +86,8 @@ enum ProductionFileError: LocalizedError, Equatable {
         case let .duplicateSocket(p, kind, s): "DL153 \(p.label) lists \(kind) \(s) more than once."
         case let .invalidLink(p, a, b): "DL153 \(p.label) link \(a)–\(b) is not a pair of adjacent inputs."
         case let .duplicateLink(p, s): "DL153 \(p.label) input \(s) belongs to more than one link."
+        case let .duplicateSafe(p, s): "DL153 \(p.label) input \(s) has more than one safe entry."
+        case let .invalidSnapshot(p, detail): "The DL153 \(p.label) snapshot is invalid. \(detail)"
         case .noFileSelected: "No file is selected."
         }
     }
@@ -91,6 +119,39 @@ extension ProductionDocument {
                 throw ProductionFileError.duplicateLink(port: link.port, socket: socket)
             }
         }
+        try validateSafesAndSnapshots()
+    }
+
+    private func validateSafesAndSnapshots() throws {
+        var safeKeys = Set<ChannelID>()
+        for safe in safes {
+            guard (1...ChannelID.socketsPerBox).contains(safe.socket) else {
+                throw ProductionFileError.socketOutOfRange(port: safe.port, kind: "safe", socket: safe.socket)
+            }
+            guard safeKeys.insert(ChannelID(port: safe.port, socket: safe.socket)).inserted else {
+                throw ProductionFileError.duplicateSafe(port: safe.port, socket: safe.socket)
+            }
+        }
+        var ports = Set<AES50Port>()
+        for snapshot in snapshots {
+            let port = snapshot.port
+            guard ports.insert(port).inserted else {
+                throw ProductionFileError.invalidSnapshot(port: port, detail: "There is more than one for this box.")
+            }
+            guard snapshot.entries.count == ChannelID.socketsPerBox else {
+                throw ProductionFileError.invalidSnapshot(
+                    port: port, detail: "It has \(snapshot.entries.count) channels, expected \(ChannelID.socketsPerBox).")
+            }
+            var sockets = Set<Int>()
+            for entry in snapshot.entries {
+                guard (1...ChannelID.socketsPerBox).contains(entry.socket), sockets.insert(entry.socket).inserted else {
+                    throw ProductionFileError.invalidSnapshot(port: port, detail: "Input \(entry.socket) is out of range or repeated.")
+                }
+                guard entry.gain.isFinite, (GainRange.minimum...GainRange.maximum).contains(entry.gain) else {
+                    throw ProductionFileError.invalidSnapshot(port: port, detail: "Input \(entry.socket) has a gain outside the allowed range.")
+                }
+            }
+        }
     }
 
     private static func check(_ entries: [Entry], kind: String, expected: Int, port: AES50Port) throws {
@@ -116,6 +177,7 @@ enum ProductionFile {
         try document.validate()
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
         return try encoder.encode(document)
     }
 
@@ -125,7 +187,9 @@ enum ProductionFile {
             guard header.schemaVersion == ProductionDocument.currentSchemaVersion else {
                 throw ProductionFileError.unsupportedSchemaVersion(header.schemaVersion)
             }
-            let document = try JSONDecoder().decode(ProductionDocument.self, from: data)
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            let document = try decoder.decode(ProductionDocument.self, from: data)
             try document.validate()
             return document
         } catch let error as ProductionFileError {
