@@ -2,17 +2,9 @@ import SwiftUI
 import AppKit
 
 struct PreampsView: View {
-    @State private var store = PreampStore()
-    @State private var meters = MeterSimulator()
-
-    init(previewSeed: Bool = false) {
-        guard previewSeed else { return }
-        let sim = MeterSimulator()
-        for _ in 0..<40 { sim.advance(by: 0.05, gains: PreampStore().channels.map(\.gain)) }
-        _meters = State(initialValue: sim)
-    }
+    @Bindable var store: PreampStore
+    let meters: MeterSimulator
     @State private var showSettings = false
-    @AppStorage("alwaysOnTop") private var alwaysOnTop = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -29,8 +21,6 @@ struct PreampsView: View {
             footer
         }
         .background(Color(white: 0.13))
-        .frame(minWidth: 836, minHeight: store.bank == .both ? 780 : 470)
-        .background(WindowLevelSetter(floating: alwaysOnTop))
         .task {
             let clock = ContinuousClock()
             var last = clock.now
@@ -63,9 +53,7 @@ struct PreampsView: View {
                 Button { showSettings.toggle() } label: { Image(systemName: "gearshape").font(.title3) }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Settings")
-                    .popover(isPresented: $showSettings) {
-                        Toggle("Always on top", isOn: $alwaysOnTop).padding()
-                    }
+                    .popover(isPresented: $showSettings) { SettingsPopover() }
             }
             Picker("Stagebox", selection: $store.bank) {
                 ForEach(BankSelection.allCases, id: \.self) { Text($0.rawValue).tag($0) }

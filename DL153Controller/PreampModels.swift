@@ -8,6 +8,24 @@ enum AES50Port: Int, CaseIterable, Sendable, Hashable, Comparable {
     static func < (lhs: AES50Port, rhs: AES50Port) -> Bool { lhs.rawValue < rhs.rawValue }
 }
 
+extension AES50Port: Codable {
+    init(from decoder: Decoder) throws {
+        let value = try decoder.singleValueContainer().decode(String.self)
+        switch value {
+        case "A": self = .a
+        case "B": self = .b
+        default:
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath,
+                                                    debugDescription: "Unknown AES50 port \(value)"))
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(label)
+    }
+}
+
 /// Physical input, keyed by AES50 port and one-based socket, never by display name.
 struct ChannelID: Hashable, Comparable, Sendable {
     static let socketsPerBox = 16
@@ -27,8 +45,33 @@ struct ChannelID: Hashable, Comparable, Sendable {
     }
 }
 
-enum ChannelColor: String, CaseIterable, Sendable {
-    case blue, cyan, purple, green, yellow, magenta, red, white
+enum ChannelColor: String, CaseIterable, Codable, Sendable {
+    case blue, cyan, purple, green, yellow, orange, magenta, red, white
+}
+
+/// Physical output, keyed by AES50 port and one-based socket.
+struct OutputID: Hashable, Comparable, Sendable {
+    static let socketsPerBox = 8
+    let port: AES50Port
+    let socket: Int
+
+    init(port: AES50Port, socket: Int) {
+        precondition((1...Self.socketsPerBox).contains(socket), "socket out of range")
+        self.port = port
+        self.socket = socket
+    }
+
+    var index: Int { port.rawValue * Self.socketsPerBox + socket - 1 }
+    static func < (lhs: OutputID, rhs: OutputID) -> Bool { lhs.index < rhs.index }
+    static let all: [OutputID] = AES50Port.allCases.flatMap { port in
+        (1...socketsPerBox).map { OutputID(port: port, socket: $0) }
+    }
+}
+
+struct OutputChannel: Identifiable, Sendable, Equatable {
+    let id: OutputID
+    var name: String
+    var color: ChannelColor
 }
 
 struct PreampChannel: Identifiable, Sendable, Equatable {
